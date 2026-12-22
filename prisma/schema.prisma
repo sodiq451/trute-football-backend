@@ -1,8 +1,3 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Get a free hosted Postgres database in seconds: `npx create-db`
-
 generator client {
   provider = "prisma-client"
   output   = "../generated/prisma"
@@ -13,12 +8,209 @@ datasource db {
 }
 
 model User {
-  id  String @id() @default(cuid())
-  username String
-  avatar_url String?
-  games_played Int @default(0)
-  wins Int @default(0)
-  rank Int @default(0)
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email         String   @unique
+  password_hash String?
+  google_id     String?  @unique
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime @updatedAt @db.Timestamptz(6)
+
+  profile       Profile?
+  refreshTokens RefreshToken[]
+  hostedRooms   Room[]         @relation("RoomHost")
+  roomPlayers   RoomPlayer[]
+  bidAuctions   RoomAuction[]  @relation("AuctionCurrentBidder")
+  turnAuctions  RoomAuction[]  @relation("AuctionTurnUser")
+  bids          RoomBid[]
+  squadPlayers  SquadPlayer[]
+
+  @@map("users")
+}
+
+model Profile {
+  id           String   @id @db.Uuid
+  username     String
+  avatar_url   String?
+  games_played Int      @default(0)
+  wins         Int      @default(0)
+  rank         Int      @default(0)
+  created_at   DateTime @default(now()) @db.Timestamptz(6)
+  updated_at   DateTime @updatedAt @db.Timestamptz(6)
+
+  user User @relation(fields: [id], references: [id], onDelete: Cascade)
+
+  @@map("profiles")
+}
+
+model RefreshToken {
+  id         String    @id @db.Uuid
+  user_id    String    @db.Uuid
+  token_hash String    @unique
+  expires_at DateTime  @db.Timestamptz(6)
+  revoked_at DateTime? @db.Timestamptz(6)
+  created_at DateTime  @default(now()) @db.Timestamptz(6)
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@map("refresh_tokens")
+}
+
+model Room {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code        String   @unique
+  name        String
+  host_id     String   @db.Uuid
+  max_players Int      @default(6)
+  is_private  Boolean  @default(false)
+  status      String   @default("waiting")
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime @updatedAt @db.Timestamptz(6)
+
+  host         User          @relation("RoomHost", fields: [host_id], references: [id], onDelete: Cascade)
+  players      RoomPlayer[]
+  auctions     RoomAuction[]
+  bids         RoomBid[]
+  squadPlayers SquadPlayer[]
+  result       RoomResult?
+
+  @@index([status, is_private, created_at(sort: Desc)])
+  @@map("rooms")
+}
+
+model RoomPlayer {
+  room_id   String   @db.Uuid
+  user_id   String   @db.Uuid
+  joined_at DateTime @default(now()) @db.Timestamptz(6)
+  budget    Int      @default(50)
+
+  room Room @relation(fields: [room_id], references: [id], onDelete: Cascade)
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@id([room_id, user_id])
+  @@index([user_id])
+  @@map("room_players")
+}
+
+model Player {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug           String   @unique
+  full_name      String
+  display_name   String
+  club           String
+  positions      String[]
+  starting_price Int
+  created_at     DateTime @default(now()) @db.Timestamptz(6)
+
+  rating       PlayerRating?
+  auctions     RoomAuction[]
+  squadPlayers SquadPlayer[]
+
+  @@index([positions(ops: ArrayOps)], type: Gin)
+  @@map("players")
+}
+
+model PlayerRating {
+  player_id String  @id @db.Uuid
+  rating    Decimal @db.Decimal(3, 1)
+
+  player Player @relation(fields: [player_id], references: [id], onDelete: Cascade)
+
+  @@map("player_ratings")
+}
+
+model RoomAuction {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  room_id        String    @db.Uuid
+  player_id      String    @db.Uuid
+  status         String    @default("active")
+  current_bid    Int       @default(0)
+  current_bidder String?   @db.Uuid
+  turn_user_id   String?   @db.Uuid
+  started_at     DateTime  @default(now()) @db.Timestamptz(6)
+  ends_at        DateTime  @db.Timestamptz(6)
+  ended_at       DateTime? @db.Timestamptz(6)
+
+  room          Room      @relation(fields: [room_id], references: [id], onDelete: Cascade)
+  player        Player    @relation(fields: [player_id], references: [id], onDelete: Cascade)
+  currentBidder User?     @relation("AuctionCurrentBidder", fields: [current_bidder], references: [id], onDelete: SetNull)
+  turnUser      User?     @relation("AuctionTurnUser", fields: [turn_user_id], references: [id], onDelete: SetNull)
+  bids          RoomBid[]
+
+  @@unique([room_id, player_id])
+  @@index([room_id, started_at(sort: Desc)])
+  @@map("room_auctions")
+}
+
+model RoomBid {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  auction_id String   @db.Uuid
+  room_id    String   @db.Uuid
+  user_id    String   @db.Uuid
+  amount     Int
   created_at DateTime @default(now()) @db.Timestamptz(6)
-  updated_at DateTime @updatedAt @db.Timestamptz(6)
+
+  auction RoomAuction @relation(fields: [auction_id], references: [id], onDelete: Cascade)
+  room    Room        @relation(fields: [room_id], references: [id], onDelete: Cascade)
+  user    User        @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([auction_id])
+  @@index([room_id])
+  @@map("room_bids")
+}
+
+model SquadPlayer {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  room_id       String   @db.Uuid
+  player_id     String   @db.Uuid
+  user_id       String   @db.Uuid
+  price_paid    Int
+  assigned_slot String?
+  won_at        DateTime @default(now()) @db.Timestamptz(6)
+
+  room   Room   @relation(fields: [room_id], references: [id], onDelete: Cascade)
+  player Player @relation(fields: [player_id], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([room_id, player_id])
+  @@unique([room_id, user_id, assigned_slot])
+  @@index([room_id, user_id])
+  @@map("squad_players")
+}
+
+model RoomResult {
+  room_id      String   @id @db.Uuid
+  home_user_id String   @db.Uuid
+  away_user_id String   @db.Uuid
+  home_score   Int
+  away_score   Int
+  home_scorers Json     @default("[]")
+  away_scorers Json     @default("[]")
+  home_rating  Decimal? @db.Decimal(3, 1)
+  away_rating  Decimal? @db.Decimal(3, 1)
+  commentary   String   @default("")
+  created_at   DateTime @default(now()) @db.Timestamptz(6)
+
+  room Room @relation(fields: [room_id], references: [id], onDelete: Cascade)
+
+  @@index([home_user_id])
+  @@index([away_user_id])
+  @@map("room_results")
+}
+
+model MatchHistory {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  room_id      String   @db.Uuid
+  home_user_id String   @db.Uuid
+  away_user_id String   @db.Uuid
+  home_score   Int
+  away_score   Int
+  home_scorers Json     @default("[]")
+  away_scorers Json     @default("[]")
+  commentary   String   @default("")
+  created_at   DateTime @db.Timestamptz(6)
+
+  @@index([home_user_id])
+  @@index([away_user_id])
+  @@map("match_history")
 }

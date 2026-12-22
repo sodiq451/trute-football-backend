@@ -1,0 +1,8 @@
+export const GAME_CONSTANTS = {
+  BUDGET: 50,
+  STARTING_PRICE: 1,
+  MIN_BID_INCREMENT: 1,
+  TURN_SECONDS: 15,
+  SQUAD_SIZE: 11,
+  ROOM_CAPACITY: 2,
+} as const;
